@@ -40,10 +40,30 @@ export default function useRenderWhenVisible(enabled = true) {
     return () => observer.disconnect();
   }, [node]);
 
+  // The initial value above is read at render, and the listener only arrives
+  // with the effect after commit. A change landing in between was lost, and
+  // because the hook only ever reacted to changes, a canvas that mounted as
+  // "hidden" stayed parked on the CSS fallback until the tab was left and
+  // returned to -- seen live in Safari, with the hero sitting on its flat
+  // gradient in a tab plainly in front. So the state is re-read the moment the
+  // listener is in place rather than trusted from render.
+  //
+  // focus and pageshow are second witnesses. Safari has been seen to report a
+  // background-loaded or restored tab as hidden and then not fire
+  // visibilitychange when it comes forward; the window gaining focus or the
+  // page being shown from the back-forward cache both mean someone is looking,
+  // and each just re-reads the same state, so a redundant one costs nothing.
   useEffect(() => {
-    const onChange = () => setTabVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
+    const sync = () => setTabVisible(document.visibilityState !== "hidden");
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("focus", sync);
+    window.addEventListener("pageshow", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("pageshow", sync);
+    };
   }, []);
 
   return [ref, enabled && onScreen && tabVisible ? "always" : "never"];
