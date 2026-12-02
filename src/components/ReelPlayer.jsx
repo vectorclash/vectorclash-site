@@ -2,12 +2,26 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gsap } from "gsap/all";
 import HexagonLoader from "./HexagonLoader";
+import { canStream, streamInto } from "./reelStream";
 import closeIcon from "../images/window-close.svg";
 import "./ReelPlayer.scss";
 
 // How long the controls stay up after the last sign of anyone using them.
 const IDLE_MS = 2500;
 const SEEK_STEP = 5;
+
+// How far the reel has loaded, in seconds: streamed, it comes down from the
+// start in one piece.
+const loadedEnd = (video) => {
+  const ranges = video.buffered;
+  return ranges.length ? ranges.end(ranges.length - 1) : 0;
+};
+
+// A stream's length is unknown (Infinity) until its index is read.
+const keepDuration = (setDuration) => (e) => {
+  const seconds = e.currentTarget.duration;
+  if (Number.isFinite(seconds)) setDuration(seconds);
+};
 
 const clock = (seconds) => {
   const whole = Math.max(0, Math.floor(seconds || 0));
@@ -63,13 +77,14 @@ function FullscreenIcon({ active }) {
   );
 }
 
-function ReelPlayer({ src, poster, title, onClose }) {
+function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
   const rootRef = useRef(null);
   const frameRef = useRef(null);
   const videoRef = useRef(null);
   const scrubRef = useRef(null);
   const scrubbingRef = useRef(false);
   const seekTargetRef = useRef(null);
+  const streamingRef = useRef(false);
   const closingRef = useRef(false);
   const idleTimerRef = useRef(null);
   const pointerTypeRef = useRef("mouse");
@@ -132,14 +147,25 @@ function ReelPlayer({ src, poster, title, onClose }) {
   // requests, for good, leaving the video stuck mid-seek and deaf to play and
   // pause; the more requests are abandoned, the likelier. So while a seek is under
   // way only the latest target is kept, and it goes out when that one lands.
-  const seekTo = (time) => {
+  // Streamed (reelStream.js), a seek goes no further than the reel has come
+  // down, so it never waits on the network. Returns where it will land.
+  const seekTo = (wanted) => {
     const video = videoRef.current;
+    const time = reachable(video, wanted);
     if (video.seeking) {
       seekTargetRef.current = time;
-      return;
+      return time;
     }
     seekTargetRef.current = null;
     video.currentTime = time;
+    return time;
+  };
+
+  const reachable = (video, time) => {
+    if (!streamingRef.current) return time;
+    const end = loadedEnd(video);
+    if (end >= (video.duration || 0) - 0.05) return time;
+    return Math.min(time, Math.max(0, end - 0.1));
   };
 
   const onSeeked = () => {
@@ -173,10 +199,25 @@ function ReelPlayer({ src, poster, title, onClose }) {
     gsap.fromTo(rootRef.current, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power1.out" });
     gsap.fromTo(frameRef.current, { scale: 0.97 }, { scale: 1, duration: 0.5, ease: "power2.out", clearProps: "transform" });
 
-    video.play().catch(() => setLoading(false));
+    // Streamed where the browser has Media Source; the plain file elsewhere
+    // (an iPhone), or if the download fails.
+    let detach = null;
+    const plain = () => {
+      streamingRef.current = false;
+      video.src = src;
+      video.play().catch(() => setLoading(false));
+    };
+    if (stream && canStream(streamType)) {
+      streamingRef.current = true;
+      detach = streamInto(video, stream, streamType, { onFail: plain });
+      video.play().catch(() => setLoading(false));
+    } else {
+      plain();
+    }
     wake();
 
     return () => {
+      detach?.();
       window.clearTimeout(idleTimerRef.current);
       gsap.killTweensOf([rootRef.current, frameRef.current, video]);
       // Taking the source away is what stops the download. A paused element
@@ -196,6 +237,12 @@ function ReelPlayer({ src, poster, title, onClose }) {
     let frame;
     const tick = () => {
       const video = videoRef.current;
+      const scrub = scrubRef.current;
+      if (video && scrub) {
+        const total = video.duration;
+        const loaded = streamingRef.current && Number.isFinite(total) && total > 0 ? Math.min(1, loadedEnd(video) / total) : 1;
+        scrub.style.setProperty("--loaded", `${loaded * 100}%`);
+      }
       if (video && !scrubbingRef.current) {
         const time = seekTargetRef.current ?? video.currentTime;
         paintScrub(time, video.duration);
@@ -317,7 +364,6 @@ function ReelPlayer({ src, poster, title, onClose }) {
       >
         <video
           ref={videoRef}
-          src={src}
           poster={poster}
           preload="auto"
           playsInline
@@ -328,7 +374,8 @@ function ReelPlayer({ src, poster, title, onClose }) {
           onSeeked={onSeeked}
           onWaiting={() => setLoading(true)}
           onCanPlay={() => setLoading(false)}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+          onLoadedMetadata={keepDuration(setDuration)}
+          onDurationChange={keepDuration(setDuration)}
           onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
           onError={() => {
             setFailed(true);
@@ -395,8 +442,7 @@ function ReelPlayer({ src, poster, title, onClose }) {
             scrubbingRef.current = false;
           }}
           onInput={(e) => {
-            const time = Number(e.currentTarget.value);
-            seekTo(time);
+            const time = seekTo(Number(e.currentTarget.value));
             paintScrub(time, duration);
             setSeconds(Math.floor(time));
             wake();

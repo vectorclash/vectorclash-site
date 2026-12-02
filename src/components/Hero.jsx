@@ -179,6 +179,8 @@ function Hero() {
       {reelOpen && (
         <ReelPlayer
           src={profileData.reel.video}
+          stream={profileData.reel.stream}
+          streamType={profileData.reel.streamType}
           poster={profileData.reel.poster}
           title={profileData.reel.title}
           onClose={() => setReelOpen(false)}

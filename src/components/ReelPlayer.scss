@@ -170,6 +170,8 @@
 
   .reel-player-scrub {
     --progress: 0%;
+    // Streamed, how far the reel has come down: a seek goes no further.
+    --loaded: 100%;
     $track: 4px;
     $thumb: 14px;
 
@@ -195,7 +197,9 @@
       background: linear-gradient(
         to right,
         #d4ff00 var(--progress),
-        rgba(255, 255, 255, 0.3) var(--progress)
+        rgba(255, 255, 255, 0.3) var(--progress),
+        rgba(255, 255, 255, 0.3) var(--loaded),
+        rgba(255, 255, 255, 0.1) var(--loaded)
       );
     }
 

@@ -9,7 +9,9 @@
   "reel": {
     "text": "Reel",
     "title": "Reel",
-    "video": "./reel/motion-reel-2026-12.mp4",
+    "video": "./reel/motion-reel-2026-12-02.mp4",
+    "stream": "./reel/motion-reel-2026-12-02-stream.mp4",
+    "streamType": "video/mp4; codecs=\"avc1.64002A, mp4a.40.2\"",
     "poster": "./reel/motion-reel-poster.jpg"
   },
   "resume": {
