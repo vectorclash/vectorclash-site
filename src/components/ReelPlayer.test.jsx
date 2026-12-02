@@ -58,3 +58,30 @@ test('Space on the page toggles playback, and not on a focused button', () => {
   fireEvent.keyDown(screen.getByRole('button', { name: 'Mute' }), { key: ' ' });
   expect(play).toHaveBeenCalledTimes(1);
 });
+
+test('a drag on the scrubber seeks once at a time, then to where it was let go', () => {
+  const dialog = openReel();
+  const video = dialog.querySelector('video');
+  const scrub = screen.getByRole('slider', { name: 'Seek' });
+  let seeking = false;
+  const seeks = [];
+  Object.defineProperty(video, 'seeking', { configurable: true, get: () => seeking });
+  Object.defineProperty(video, 'currentTime', {
+    configurable: true,
+    get: () => seeks.at(-1) ?? 0,
+    set: (t) => { seeks.push(t); seeking = true; },
+  });
+  Object.defineProperty(video, 'duration', { configurable: true, value: 90 });
+  fireEvent.loadedMetadata(video);
+
+  for (const t of [10, 20, 30, 40]) fireEvent.input(scrub, { target: { value: String(t) } });
+  expect(seeks).toEqual([10]);
+
+  seeking = false;
+  fireEvent.seeked(video);
+  expect(seeks).toEqual([10, 40]);
+
+  seeking = false;
+  fireEvent.seeked(video);
+  expect(seeks).toEqual([10, 40]);
+});

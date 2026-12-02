@@ -69,6 +69,7 @@ function ReelPlayer({ src, poster, title, onClose }) {
   const videoRef = useRef(null);
   const scrubRef = useRef(null);
   const scrubbingRef = useRef(false);
+  const seekTargetRef = useRef(null);
   const closingRef = useRef(false);
   const idleTimerRef = useRef(null);
   const pointerTypeRef = useRef("mouse");
@@ -125,9 +126,33 @@ function ReelPlayer({ src, poster, title, onClose }) {
     else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
   };
 
+  // One seek at a time. Each seek into what hasn't loaded opens a new range
+  // request and abandons the last, and a drag across the scrubber fires dozens a
+  // second. Over HTTP/3 the host now and then stops answering after abandoned
+  // requests, for good, leaving the video stuck mid-seek and deaf to play and
+  // pause; the more requests are abandoned, the likelier. So while a seek is under
+  // way only the latest target is kept, and it goes out when that one lands.
+  const seekTo = (time) => {
+    const video = videoRef.current;
+    if (video.seeking) {
+      seekTargetRef.current = time;
+      return;
+    }
+    seekTargetRef.current = null;
+    video.currentTime = time;
+  };
+
+  const onSeeked = () => {
+    const next = seekTargetRef.current;
+    if (next === null) return;
+    seekTargetRef.current = null;
+    videoRef.current.currentTime = next;
+  };
+
   const seekBy = (delta) => {
     const video = videoRef.current;
-    video.currentTime = Math.min(video.duration || 0, Math.max(0, video.currentTime + delta));
+    const from = seekTargetRef.current ?? video.currentTime;
+    seekTo(Math.min(video.duration || 0, Math.max(0, from + delta)));
   };
 
   const paintScrub = (time, total) => {
@@ -172,8 +197,9 @@ function ReelPlayer({ src, poster, title, onClose }) {
     const tick = () => {
       const video = videoRef.current;
       if (video && !scrubbingRef.current) {
-        paintScrub(video.currentTime, video.duration);
-        setSeconds(Math.floor(video.currentTime));
+        const time = seekTargetRef.current ?? video.currentTime;
+        paintScrub(time, video.duration);
+        setSeconds(Math.floor(time));
       }
       frame = requestAnimationFrame(tick);
     };
@@ -299,6 +325,7 @@ function ReelPlayer({ src, poster, title, onClose }) {
           onPlay={() => setPlaying(true)}
           onPlaying={() => setLoading(false)}
           onPause={() => setPlaying(false)}
+          onSeeked={onSeeked}
           onWaiting={() => setLoading(true)}
           onCanPlay={() => setLoading(false)}
           onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
@@ -358,15 +385,18 @@ function ReelPlayer({ src, poster, title, onClose }) {
           defaultValue="0"
           aria-label="Seek"
           aria-valuetext={`${clock(seconds)} of ${clock(duration)}`}
-          onPointerDown={() => {
+          // Captured, the release reaches the scrubber wherever the pointer lets
+          // go, and losing the capture (a release or a cancel) ends the drag.
+          onPointerDown={(e) => {
             scrubbingRef.current = true;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
           }}
-          onPointerUp={() => {
+          onLostPointerCapture={() => {
             scrubbingRef.current = false;
           }}
           onInput={(e) => {
             const time = Number(e.currentTarget.value);
-            videoRef.current.currentTime = time;
+            seekTo(time);
             paintScrub(time, duration);
             setSeconds(Math.floor(time));
             wake();
