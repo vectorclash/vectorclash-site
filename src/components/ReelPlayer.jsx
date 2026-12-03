@@ -432,14 +432,18 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
           defaultValue="0"
           aria-label="Seek"
           aria-valuetext={`${clock(seconds)} of ${clock(duration)}`}
-          // Captured, the release reaches the scrubber wherever the pointer lets
-          // go, and losing the capture (a release or a cancel) ends the drag.
-          onPointerDown={(e) => {
+          // A drag ends wherever the pointer lets go, on the bar or off it.
+          // (Capturing the pointer would do that too, but in Safari it stops
+          // the slider from dragging at all.)
+          onPointerDown={() => {
             scrubbingRef.current = true;
-            e.currentTarget.setPointerCapture?.(e.pointerId);
-          }}
-          onLostPointerCapture={() => {
-            scrubbingRef.current = false;
+            const end = () => {
+              scrubbingRef.current = false;
+              window.removeEventListener("pointerup", end);
+              window.removeEventListener("pointercancel", end);
+            };
+            window.addEventListener("pointerup", end);
+            window.addEventListener("pointercancel", end);
           }}
           onInput={(e) => {
             const time = seekTo(Number(e.currentTarget.value));
