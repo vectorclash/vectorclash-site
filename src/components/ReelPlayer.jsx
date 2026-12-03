@@ -17,6 +17,10 @@ const loadedEnd = (video) => {
   return ranges.length ? ranges.end(ranges.length - 1) : 0;
 };
 
+// How far short of the loaded edge a seek stops: about a fragment of the
+// stream, so the frames a decoder needs past the one it shows are there.
+const EDGE = 0.6;
+
 // A stream's length is unknown (Infinity) until its index is read.
 const keepDuration = (setDuration) => (e) => {
   const seconds = e.currentTarget.duration;
@@ -152,6 +156,9 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
   const seekTo = (wanted) => {
     const video = videoRef.current;
     const time = reachable(video, wanted);
+    // Held at the edge of what has loaded, a drag asks for the same place over
+    // and over; one seek there is enough.
+    if (Math.abs(time - (seekTargetRef.current ?? video.currentTime)) < 0.01) return time;
     if (video.seeking) {
       seekTargetRef.current = time;
       return time;
@@ -165,7 +172,7 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
     if (!streamingRef.current) return time;
     const end = loadedEnd(video);
     if (end >= (video.duration || 0) - 0.05) return time;
-    return Math.min(time, Math.max(0, end - 0.1));
+    return Math.min(time, Math.max(0, end - EDGE));
   };
 
   const onSeeked = () => {
@@ -437,8 +444,14 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
           // the slider from dragging at all.)
           onPointerDown={() => {
             scrubbingRef.current = true;
+            // Paused for the drag, a seek is the only decoding the browser has
+            // to do: Safari's took a third of the time.
+            const video = videoRef.current;
+            const resume = !video.paused;
+            if (resume) video.pause();
             const end = () => {
               scrubbingRef.current = false;
+              if (resume) video.play().catch(() => {});
               window.removeEventListener("pointerup", end);
               window.removeEventListener("pointercancel", end);
             };

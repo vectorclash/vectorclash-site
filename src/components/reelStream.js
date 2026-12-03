@@ -91,8 +91,12 @@ function download(url) {
 }
 
 // Appends are kept to a few megabytes, so a reopen with the whole file in hand
-// doesn't hand the decoder 87 MB in one go.
+// doesn't hand the decoder 87 MB in one go, and come at most every tenth of a
+// second: the network delivers in pieces of a few kilobytes, and an append for
+// each, thousands while the reel comes down, held up seeks in a scrub. (A
+// quarter second made Chrome's picture stall for one in each scrub.)
 const APPEND_BYTES = 4 * 1024 * 1024;
+const APPEND_EVERY_MS = 100;
 
 // Plays `url` in `video` through a MediaSource. Calls onFail if the download or
 // an append fails, so the caller can fall back to the plain file. Returns a
@@ -105,6 +109,8 @@ export function streamInto(video, url, type, { onFail }) {
   let next = 0;
   let durationSet = false;
   let detached = false;
+  let lastAppend = -Infinity;
+  let timer = null;
 
   const fail = () => {
     if (detached) return;
@@ -121,6 +127,14 @@ export function streamInto(video, url, type, { onFail }) {
       durationSet = true;
     }
     if (next < d.chunks.length) {
+      const wait = lastAppend + APPEND_EVERY_MS - performance.now();
+      if (wait > 0 && !d.done) {
+        timer ??= setTimeout(() => {
+          timer = null;
+          pump();
+        }, wait);
+        return;
+      }
       let to = next;
       let size = 0;
       while (to < d.chunks.length && (to === next || size + d.chunks[to].length <= APPEND_BYTES)) {
@@ -130,6 +144,7 @@ export function streamInto(video, url, type, { onFail }) {
       try {
         buffer.appendBuffer(join(d.chunks, next, to));
         next = to;
+        lastAppend = performance.now();
       } catch {
         fail();
       }
@@ -159,6 +174,7 @@ export function streamInto(video, url, type, { onFail }) {
   function detach() {
     if (detached) return;
     detached = true;
+    clearTimeout(timer);
     d.listeners.delete(pump);
     buffer?.removeEventListener("updateend", pump);
     buffer?.removeEventListener("error", fail);

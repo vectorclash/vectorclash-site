@@ -132,7 +132,7 @@ test('streamed, a seek stops at the edge of what has loaded', () => {
     fireEvent.loadedMetadata(video);
 
     fireEvent.input(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '60' } });
-    expect(seeks).toEqual([29.9]);
+    expect(seeks).toEqual([29.4]);
   } finally {
     delete window.MediaSource;
   }
