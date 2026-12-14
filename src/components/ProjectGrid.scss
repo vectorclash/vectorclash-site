@@ -231,15 +231,21 @@
         letter-spacing: 0.5px;
         text-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
 
-        li {
-          display: inline;
-        }
+        // Each tool is a tag of its own, so a list that wraps breaks between
+        // whole tags. Bullets between inline items left one hanging at the end
+        // of the first line and started the second without one.
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
 
-        li:not(:last-child):after {
-          content: " • ";
-          color: #d4ff00;
-          opacity: 0.7;
-          margin: 0 8px;
+        li {
+          display: block;
+          padding: 5px 9px 4px;
+          line-height: 1.2;
+          white-space: nowrap;
+          border: 1px solid rgba(#d4ff00, 0.35);
+          border-radius: 2px;
+          background: rgba(0, 0, 0, 0.25);
         }
       }
     }
