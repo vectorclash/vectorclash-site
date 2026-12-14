@@ -178,16 +178,18 @@
         ]
       },
       {
-        "body": "<p>A piece is built in layers—a gradient sky, a nebula of drifting gas, a field of stars and a layer of overlapping geometry—and every one of them is a pure function of a seed, a palette and a handful of settings. So a saved design is a few hundred bytes of JSON rather than an image: it rebuilds the identical composition at any size, and recomposes itself for any shape rather than being cropped to it. The interface's real job is not to offer choices but to expose the right parameters: a palette to edit or swap for a curated one, and sliders for how often geometry appears, how many corners it has, how large and how dense it is, and how far it settles from scattered triangles into an ordered lattice. The rendering runs in a worker thread, off the page, so generating a new piece never stalls the interface around it.</p>",
+        "body": "<p>A piece is built in layers—a gradient sky, a nebula of drifting gas, a field of stars and a layer of overlapping geometry—and every one of them is a pure function of a seed, a palette and a handful of settings. So a saved design is a few hundred bytes of JSON rather than an image: it rebuilds the identical composition at any size, and recomposes itself for any shape rather than being cropped to it. The interface's real job is not to offer choices but to expose the right parameters: a palette to edit or swap for a curated one, with a finish that tints or recolors the piece from the palette's own colors, and a Layers tab that gives each layer a section of its own. The geometry is built in one of four styles—a lattice, a mosaic, a flower or a golden spiral—with sliders for its symmetry, how many shapes appear, their sides, rings and scale; the stars come in three types, after the Hubble, Webb and Roman telescopes, whose detail grows with a star's size; and the nebula can be drawn as contours, lines, halftone, hexagons or cut paper, shaped into a swirl, a spiral, a kaleidoscope, a mirror or streaks, and brought in front of the geometry. Every section carries its own shuffle, so one layer can be rerolled while the others are kept. The rendering runs in a worker thread, off the page, so generating a new piece never stalls the interface around it.</p>",
         "figures": [
           2,
+          12,
           6,
           7,
+          13,
           5
         ]
       },
       {
-        "body": "<p>The Animation tab turns the same design into a flight. A three.js scene rebuilds the piece's layers from the same generators and gives them depth: the sky stays at infinity, the nebula becomes a volume the camera passes through, and the geometry stands as a run of plates along the path, each opening from the center as the camera reaches it. The plates are drawn as vectors, per pixel in a shader, so they stay crisp at any distance, and each layer is composited with the same blend modes the still uses. Every flight loops seamlessly and exports to MP4 in the browser through WebCodecs.</p>",
+        "body": "<p>The Animation tab builds each new design as a flight. A three.js scene rebuilds the piece's layers from the same generators and gives them depth: the sky stays at infinity, the nebula becomes a volume the camera passes through, and the geometry stands as a run of plates along the path, each opening from the center as the camera reaches it. The plates are drawn as vectors, per pixel in a shader, so they stay crisp at any distance, and each layer is composited with the same blend modes the still uses. Every flight loops seamlessly and exports to MP4 in the browser through WebCodecs.</p>",
         "figures": [
           10
         ]
@@ -224,21 +226,25 @@
       "/projects/forge/images/forge_img09.jpg",
       "/projects/forge/images/forge_img10.jpg",
       "/projects/forge/images/forge_img11.jpg",
-      "/projects/forge/images/forge_img12.jpg"
+      "/projects/forge/images/forge_img12.jpg",
+      "/projects/forge/images/forge_img13.jpg",
+      "/projects/forge/images/forge_img14.jpg"
     ],
     "captions": [
       "A generated piece: the gradient sky, a nebula of drifting gas, the star field and the geometry, all rebuilt from one seed.",
-      "The landing screen: generate something new, print it or save it, beside a shirt already wearing the piece behind it.",
-      "The studio's settings panel, open on color. The palette is a list to edit, swap wholesale for a curated preset, or leave on Auto for the algorithm to choose.",
+      "The landing screen: generate something new or shuffle up a one-off piece, then save it or print it, beside a shirt already wearing the piece behind it.",
+      "The studio's settings panel, open on color. The palette is a list to edit, swap wholesale for a curated preset, or leave on Auto for the algorithm to choose, and the finish beneath it tints or recolors the piece from those same colors.",
       "Choosing which piece goes onto a garment, from the public gallery or the designs you have saved.",
       "The product page. Its photographs are made in the browser, so they change the moment the design does, while size, quantity and price resolve against a print-on-demand fulfiller behind the scenes.",
       "The gallery, where every saved piece keeps the name the algorithm gave it.",
-      "A piece on a dark ground, the geometry held to hard edges and full saturation, with the stars drawn in front of it.",
-      "Coherence raised: the triangles settle into nested rings, every corner joined to the others across the figure.",
+      "The Golden style: arcs and wedges winding inward on the golden ratio, the stars scattered across them in the palette's own colors.",
+      "The Flower style: overlapping circular blooms, each divided into petals of the palette, gathered in clusters across the frame.",
       "The ad builder paused on a product, with Instagram's interface traced over the frame to show what the app will cover, and the wordmark held inside Meta's safe zone.",
       "Three frames from one exported Reel, in order: the flight through the design, the first garment assembling out of facets, and a later product beneath the wordmark.",
-      "The Animation tab: a flight through the design, its geometry standing as plates along the path and the nebula drifting past.",
-      "The shop, every product photographed wearing the current design, with no wait on a mockup service."
+      "The Animation tab: a flight through a new design, its geometry standing as plates along the path, the nearest opening around the camera as it arrives.",
+      "The shop, every product photographed wearing the current design, with no wait on a mockup service.",
+      "The Layers tab, open on the nebula: drawn as contours, mirrored into a kaleidoscope and brought in front of the geometry, as the piece behind the panel shows. Geometry and stars fold away above it, each with a shuffle of its own.",
+      "The Mosaic style at full symmetry: a lattice of triangles gathered into six-fold clusters, reaching past every edge of the frame."
     ],
     "videos": [
       "/projects/forge/videos/SiderealPerihelion-49fe.mp4",
