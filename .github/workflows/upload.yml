@@ -1,0 +1,109 @@
+# One try at putting the built site on Hostinger, on a machine of its own: deploy.yml calls it
+# up to three times.
+#
+# About one deploy in seventeen gets a GitHub machine that can't reach Hostinger at all (`ssh:
+# connect to host ... port 65002: Connection timed out`), most likely because its address is
+# blocked there. Over some 180 deploys of the three sites on this account (chromaforge.app,
+# vectorclash.com, orrery.vectorclash.com) up to 2026-12-17, no retry on the same machine ever
+# got through, ten minutes of them included, while a manual re-run, which is a new machine,
+# nearly always did. So a machine that can't connect hands over to another, rather than waiting.
+#
+# Only the last try fails the run, so GitHub emails about a deploy when it really hasn't gone
+# out. A deploy that can't connect changes nothing: the site keeps serving the one before.
+name: Upload to Hostinger
+
+on:
+  workflow_call:
+    inputs:
+      wait:
+        description: Seconds to wait first
+        type: number
+        default: 0
+      last:
+        description: The last try, which fails the run if it doesn't get through
+        type: boolean
+        default: false
+    secrets:
+      DEPLOY_SSH_KEY:
+        required: true
+    outputs:
+      deployed:
+        description: "'true' once the site is up, 'false' if this machine couldn't do it"
+        value: ${{ jobs.upload.outputs.deployed }}
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      deployed: ${{ steps.rsync.outputs.deployed }}
+
+    steps:
+      - name: Wait
+        if: inputs.wait > 0
+        run: sleep ${{ inputs.wait }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+
+      # An empty or broken build must never reach rsync, which deletes what it doesn't have.
+      - name: Unpack the build
+        run: |
+          mkdir build
+          tar -xf site.tar -C build
+          test -s build/index.html
+
+      # Same Hostinger server as chromaforge.app (host key pinned below is that server's real
+      # ed25519 key, captured via ssh-keyscan 2026-07-10) -- just a different domain's
+      # public_html. SSH host/port/user/path are fixed account facts, not secrets -- only the
+      # key is.
+      #
+      # --delete is scoped via --include/--exclude to ONLY the top-level entries that build/
+      # actually contains right now (computed below, e.g. assets/, projects/, index.html).
+      # Anything else already living in public_html/ (other subfolders, other tools someone
+      # FTP'd up manually) is excluded from the transfer, and rsync's default behavior is to
+      # also protect excluded destination paths from deletion (that only changes with
+      # --delete-excluded, which we deliberately do not pass). A bare `--delete` here once wiped
+      # out unrelated subfolders that had been set up directly on the server -- do not remove
+      # this scoping without re-reading that incident.
+      - name: Deploy to Hostinger via rsync over SSH
+        id: rsync
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          LAST: ${{ inputs.last }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo '[45.137.159.160]:65002 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9ovrpXkuA4/afZmktfMJGvkX5pavmxwZP13E4lACJz' >> ~/.ssh/known_hosts
+
+          filter_args=()
+          for entry in build/*; do
+            name=$(basename "$entry")
+            filter_args+=(--include="/$name")
+            if [ -d "$entry" ]; then
+              filter_args+=(--include="/$name/***")
+            fi
+          done
+          filter_args+=(--exclude='*')
+
+          # Twice, for a passing blip.
+          for attempt in 1 2; do
+            if rsync -az --delete --timeout=60 \
+              "${filter_args[@]}" \
+              -e "ssh -i ~/.ssh/deploy_key -p 65002 -o ConnectTimeout=15 -o BatchMode=yes" \
+              ./build/ u141529136@45.137.159.160:domains/vectorclash.com/public_html/; then
+              echo "Deployed on attempt $attempt"
+              echo "deployed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Attempt $attempt failed"
+            sleep 10
+          done
+          echo "deployed=false" >> "$GITHUB_OUTPUT"
+          if [ "$LAST" = true ]; then
+            echo "::error::Not deployed: no machine got through to Hostinger. The site is still the one before. Re-run the failed jobs to try again."
+            exit 1
+          fi
+          echo "::warning::This machine couldn't deploy to Hostinger; trying another."
