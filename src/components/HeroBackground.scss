@@ -35,3 +35,36 @@
     min-height: 100%;
   }
 }
+
+// Nothing to see on the page: this is here for Safari 26 and up on the Mac,
+// which colours its toolbar from a bar pinned to the top of the page and
+// ignores both theme-color and the root's background. With no such bar the
+// toolbar stays grey.
+//
+// It reads the bar's computed background-color rather than its pixels, so the
+// colour is declared and then clipped to a content box with no height, and
+// nothing is painted over the hero. The rest is what Safari needs to count it
+// as a bar: fixed, at least 90% of the viewport wide, over 10px tall, and not
+// hidden or transparent.
+//
+// Safari stops re-reading it at the first scroll or click, so the toolbar
+// follows the gradient until then and holds that colour for the visit. In dark
+// mode it also turns bright colours grey, which utils/toolbarTint.js prevents.
+.toolbar-tint {
+  // Off on touch screens: an iPhone's bars are the brand lime on purpose, top
+  // and bottom -- see index.html -- and this would recolour only the top one.
+  display: none;
+
+  @media (hover: hover) and (pointer: fine) {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9;
+    height: 0;
+    padding-top: 12px;
+    background-clip: content-box;
+    pointer-events: none;
+  }
+}

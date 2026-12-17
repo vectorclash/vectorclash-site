@@ -11,6 +11,7 @@ import GradientGenerator from '../../utils/GradientGenerator';
 import StarLarge from '../../../images/star-sprite-large.png';
 import { latchedSettings, getLevel, holdQuality } from '../../utils/qualityLevel';
 import { linearToOklab, oklabToLinear } from '../../utils/oklab';
+import { toolbarTint } from '../../utils/toolbarTint';
 import useQuality from '../../utils/useQuality';
 import useRetiringCount from '../../utils/useRetiringCount';
 import useRenderWhenVisible from '../../utils/useRenderWhenVisible';
@@ -403,6 +404,37 @@ function sampleVisiblePalette(out, strip, offset) {
     stripAt(out, i * 3, strip, CELL + offset + (i / (COLOR_SLOTS - 1)) * SPAN);
   }
 }
+
+// The colour at the middle of the hero's top edge, for Safari's toolbar, which
+// sits directly above it. This is calmField solved at that one point, where
+// p is (0, 0.5). A chaos episode arranges the same palette differently, so the
+// colour still belongs to the field then, without being exactly what is there.
+const tintLab = [0, 0, 0];
+const tintColor = new THREE.Color();
+
+function topEdgeColor(strip, offset, angle) {
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const d = (0.5 * sa) / (Math.abs(ca) + Math.abs(sa)) + 0.5;
+
+  stripAt(tintLab, 0, strip, CELL + offset + d * SPAN);
+
+  const [r, g, b] = oklabToLinear(tintLab).map((v) => Math.min(Math.max(v, 0), 1));
+
+  // Encoded twice, because the field on screen is: PRESENT_SHADER writes sRGB,
+  // and the composer's output pass encodes that again. Encoded once, the
+  // toolbar lands well below the hero it sits on.
+  tintColor
+    .setRGB(r, g, b, THREE.LinearSRGBColorSpace)
+    .convertLinearToSRGB()
+    .convertLinearToSRGB();
+
+  return toolbarTint(tintColor.toArray());
+}
+
+// Seconds between writes of that colour. Each one is a style change, and the
+// field moves slowly enough that a write per frame would buy nothing.
+const TINT_INTERVAL = 0.25;
 
 // The strip as it starts: the palette the hero was handed in cell 1, where
 // the window opens, with fresh ones around it. Cell 3's own seam is left unset
@@ -931,7 +963,7 @@ function stepChaos(c, dt, raw) {
 }
 
 // Animated gradient background. Calm nearly all of the time; see stepChaos.
-function AnimatedGradientBackground({ colors, paletteRef }) {
+function AnimatedGradientBackground({ colors, paletteRef, tintRef }) {
   const resRef = useRef(new THREE.Vector2());
   const timeRef = useRef(0);
   // The source orbits run on their own clock, because energy speeds them up and
@@ -944,6 +976,7 @@ function AnimatedGradientBackground({ colors, paletteRef }) {
   // so this one is a constant rather than an accumulator.
   const offsetRef = useRef(0);
   const angleStartRef = useRef(Math.random() * TAU);
+  const tintDueRef = useRef(0);
   const chaosRef = useRef(null);
   if (chaosRef.current === null) chaosRef.current = newChaos();
 
@@ -1113,6 +1146,15 @@ function AnimatedGradientBackground({ colors, paletteRef }) {
     // palette of the frame they are being drawn into rather than the last one.
     sampleVisiblePalette(paletteRef.current, field.mat.uniforms.uStrip.value, offsetRef.current);
 
+    if (time >= tintDueRef.current && tintRef.current) {
+      tintDueRef.current = time + TINT_INTERVAL;
+      tintRef.current.style.backgroundColor = topEdgeColor(
+        field.mat.uniforms.uStrip.value,
+        offsetRef.current,
+        field.mat.uniforms.uAngle.value
+      );
+    }
+
     const chaos = stepChaos(chaosRef.current, dt, delta);
     field.mat.uniforms.uChaos.value = chaos;
 
@@ -1187,7 +1229,7 @@ function FirstFrameSignal({ onReady }) {
   return null;
 }
 
-function Scene({ colors }) {
+function Scene({ colors, tintRef }) {
   const groupRef = useRef();
   // Select narrowly: useThree() with no selector subscribes to every store
   // change, so a canvas resize (e.g. the mobile address bar collapsing mid
@@ -1330,7 +1372,7 @@ function Scene({ colors }) {
 
   return (
     <>
-      <AnimatedGradientBackground colors={colors} paletteRef={paletteRef} />
+      <AnimatedGradientBackground colors={colors} paletteRef={paletteRef} tintRef={tintRef} />
       <fog attach="fog" args={[fogColor, 1, 1000]} />
       <ambientLight intensity={0.2} color={0xfafafa} />
       <directionalLight intensity={0.2} color={accentColor} />
@@ -1406,7 +1448,7 @@ function Scene({ colors }) {
   );
 }
 
-export default function HeroScene({ colors, fallback, paused = false, ready, onReady }) {
+export default function HeroScene({ colors, fallback, paused = false, tintRef, ready, onReady }) {
   const fallbackColor = paletteAverage(colors);
   // Parked while the reel plays over it: the scene is hidden then, and decoding
   // video is the one thing on the page that must not lose frames to it.
@@ -1465,7 +1507,7 @@ export default function HeroScene({ colors, fallback, paused = false, ready, onR
       onCreated={({ gl }) => gl.setClearColor(fallbackColor)}
     >
       <FirstFrameSignal onReady={onReady} />
-      <Scene colors={colors} />
+      <Scene colors={colors} tintRef={tintRef} />
     </Canvas>
   );
 }
