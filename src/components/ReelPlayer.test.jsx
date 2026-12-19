@@ -46,6 +46,19 @@ test('Escape and the close button both leave, and the scene runs again', async (
   }
 });
 
+test('a #reel link opens on the reel, and closing it takes #reel off the address', async () => {
+  history.replaceState(null, '', '/#reel');
+  render(<Hero />);
+  const dialog = screen.getByRole('dialog', { name: profile.reel.title });
+  expect(dialog.querySelector('video').getAttribute('src')).toBe(profile.reel.video);
+  expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close reel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(window.location.hash).toBe('');
+  document.body.innerHTML = '';
+});
+
 test('Space on the page toggles playback, and not on a focused button', () => {
   const dialog = openReel();
   const play = window.HTMLMediaElement.prototype.play;

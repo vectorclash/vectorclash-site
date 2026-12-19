@@ -9,9 +9,24 @@ import profileData from "../data/profile.json";
 
 gsap.registerPlugin(SplitText, ScrollTrigger);
 
+// A link to the site with #reel opens on the reel. No tap has given the page
+// leave to play sound, so a browser that refuses lands on the reel's paused
+// first frame with its play button, one tap from playing.
+const REEL_HASH = "#reel";
+const linkedToReel = () => window.location.hash === REEL_HASH;
+
 function Hero() {
   const myRef = useRef(null);
-  const [reelOpen, setReelOpen] = useState(false);
+  const [reelOpen, setReelOpen] = useState(linkedToReel);
+
+  // Closed, the address loses #reel, so a reload lands on the page and not
+  // back in the reel.
+  const closeReel = () => {
+    setReelOpen(false);
+    if (linkedToReel()) {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  };
 
   // Only a width change relocks the height. On mobile the address bar
   // collapsing fires resize with a new innerHeight, and relocking on that
@@ -183,7 +198,7 @@ function Hero() {
           streamType={profileData.reel.streamType}
           poster={profileData.reel.poster}
           title={profileData.reel.title}
-          onClose={() => setReelOpen(false)}
+          onClose={closeReel}
         />
       )}
     </header>
