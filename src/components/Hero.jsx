@@ -19,6 +19,16 @@ function Hero() {
   const myRef = useRef(null);
   const [reelOpen, setReelOpen] = useState(linkedToReel);
 
+  // #reel put on the address of a page that is already open doesn't reload it,
+  // so the change is listened for as well.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (linkedToReel()) setReelOpen(true);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
   // Closed, the address loses #reel, so a reload lands on the page and not
   // back in the reel.
   const closeReel = () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 // WebGL, the logo's own animation and the loader's.
@@ -57,6 +57,19 @@ test('a #reel link opens on the reel, and closing it takes #reel off the address
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(window.location.hash).toBe('');
   document.body.innerHTML = '';
+});
+
+test('#reel put on the address of the open page opens the reel', () => {
+  history.replaceState(null, '', '/');
+  const { unmount } = render(<Hero />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  act(() => {
+    history.replaceState(null, '', '/#reel');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  expect(screen.getByRole('dialog', { name: profile.reel.title })).toBeTruthy();
+  unmount();
+  history.replaceState(null, '', '/');
 });
 
 test('Space on the page toggles playback, and not on a focused button', () => {
