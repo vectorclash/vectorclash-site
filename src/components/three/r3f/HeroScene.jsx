@@ -6,9 +6,9 @@ import gsap from 'gsap';
 import WireframeBox from './WireframeBox';
 import ShapeSwarm from './ShapeSwarm';
 import BrightCluster from './BrightCluster';
-import ParticleField from './ParticleField';
+import StarField from './StarField';
 import GradientGenerator from '../../utils/GradientGenerator';
-import StarLarge from '../../../images/star-sprite-large.png';
+import { TELESCOPES, starAtlas } from '../stars/telescopes';
 import { latchedSettings, getLevel, holdQuality } from '../../utils/qualityLevel';
 import { linearToOklab, oklabToLinear } from '../../utils/oklab';
 import { toolbarTint } from '../../utils/toolbarTint';
@@ -18,13 +18,17 @@ import useRenderWhenVisible from '../../utils/useRenderWhenVisible';
 import QualityGovernor from './QualityGovernor';
 
 
-// Hoisted so these stay referentially stable across renders — ParticleField and
+// Hoisted so these stay referentially stable across renders — StarField and
 // ShapeSwarm memoize their random positions against the containerSize object, so
 // a fresh literal each render would re-scatter every particle.
 const SWARM_LARGE = { x: 120, y: 200, z: 50 };
 const SWARM_SMALL = { x: 30, y: 75, z: 20 };
 const SMALL_STAR_FIELD = { x: 150, y: 200, z: 350 };
 const LARGE_STAR_FIELD = { x: 120, y: 150, z: 300 };
+// The large stars are the sky's bright ones, so they show their telescope's
+// detail (spikes, halo, rings) from farther off than their size alone would
+// call for: their stage is picked as if they were this many times nearer.
+const LARGE_DETAIL = 3;
 
 // GradientGenerator hands back 3-6 stops, but a 3-stop palette cannot
 // cross-dissolve against a 5-stop one slot for slot. Resampling every palette
@@ -1236,7 +1240,7 @@ function Scene({ colors, tintRef }) {
   // scroll) would re-render the whole scene.
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
-  const [starLargeImage, setStarLargeImage] = useState(null);
+  const [stars, setStars] = useState(null);
 
   // The palette the background is showing right now, in OKLab, refreshed once
   // a frame by the field pass and read by the cluster's lights. A ref rather
@@ -1273,7 +1277,10 @@ function Scene({ colors, tintRef }) {
   // large sprite spends most of its frame on transparency and faint flares --
   // its bright core is a little over a quarter of the width -- so the same
   // number would draw a sub-pixel speck. These are scaled up to put back the
-  // apparent size, and far enough to let the flares resolve at all.
+  // apparent size, and far enough to let the flares resolve at all. The
+  // telescope stars keep these numbers: StarField draws each star's body at
+  // the share of that old sprite its glow filled (BODY there), and the stage
+  // it shows follows from how big that comes out on screen.
   const [smallFields, releaseSmall] = useRetiringCount(settings.smallFields, () => ({
     size: 3 + Math.random() * 5,
     particles: settings.smallParticles,
@@ -1306,11 +1313,23 @@ function Scene({ colors, tintRef }) {
   }, [settings.bloomScale]);
 
   useEffect(() => {
-    // One sprite for both fields, so the small stars carry the same cross
-    // flare as the large ones instead of reading as featureless motes.
-    const loader = new THREE.ImageLoader();
-    loader.load(StarLarge, setStarLargeImage);
-  }, []);
+    // The stars are Orrery's: one telescope's photo star for both fields, a
+    // telescope picked at random for each visit, as the palette is. Its stages
+    // are drawn a stage at a time, so the page never waits on them; the fields
+    // come in once they are ready.
+    //
+    // The stages are sized to the canvas, as Orrery sizes them to its frame:
+    // enough for the nearest stars without paying for pixels nobody sees.
+    const { width, height } = gl.domElement;
+    const long = Math.max(width, height);
+    const px = long > 2600 ? 1024 : long > 1300 ? 768 : 512;
+    const telescope = TELESCOPES[Math.floor(Math.random() * TELESCOPES.length)];
+    let live = true;
+    starAtlas(telescope, px).then((atlas) => {
+      if (live) setStars(atlas);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [gl]);
 
   useEffect(() => {
     if (!groupRef.current) return;
@@ -1382,19 +1401,19 @@ function Scene({ colors, tintRef }) {
         <ShapeSwarm amount={5} containerSize={SWARM_LARGE} />
         <ShapeSwarm amount={5} containerSize={SWARM_SMALL} />
         <Suspense fallback={null}>
-          <BrightCluster paletteRef={paletteRef} />
+          <BrightCluster paletteRef={paletteRef} stars={stars} />
         </Suspense>
 
         {/* Small particles - optimized for visibility in front of camera.
             Keyed by entry id rather than by index: a retiring field has to keep
             the same element across the re-render that flags it, or React
             unmounts it and the fade never runs. */}
-        {starLargeImage &&
+        {stars &&
           smallFields.map(({ id, retiring, item }) => (
-            <ParticleField
+            <StarField
               key={`small-${id}`}
               particleNum={item.particles}
-              image={starLargeImage}
+              atlas={stars}
               size={item.size}
               opacity={0.6}
               containerSize={SMALL_STAR_FIELD}
@@ -1404,13 +1423,14 @@ function Scene({ colors, tintRef }) {
           ))}
 
         {/* Large particles - optimized for visibility */}
-        {starLargeImage &&
+        {stars &&
           largeFields.map(({ id, retiring, item }) => (
-            <ParticleField
+            <StarField
               key={`large-${id}`}
               particleNum={item.particles}
-              image={starLargeImage}
+              atlas={stars}
               size={item.size}
+              detail={LARGE_DETAIL}
               opacity={0.8}
               containerSize={LARGE_STAR_FIELD}
               retiring={retiring}

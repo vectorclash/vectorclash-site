@@ -1,18 +1,11 @@
 import { useRef, useEffect, useMemo } from 'react';
-import { useGLTF, useTexture } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { MotionPathPlugin } from 'gsap/all';
 import merkaba from '../../../assets/models/basic-merkaba.glb';
-// The white-RGB variant, brought over from chromaforge. The sprite the star
-// fields use is a black stencil -- its opaque pixels are RGB (0,0,0) and only
-// its alpha carries the shape, because those fields composite it through
-// `destination-atop` against a coloured gradient and discard its colour. Tinted
-// directly on a sprite it renders inverted: a dark star on a bright disc. This
-// variant has the identical alpha channel and white RGB, which is exactly what
-// a tinted three.js sprite needs.
-import StarLarge from '../../../images/star-sprite-large-3d.png';
+import StarHalo, { HALO_CORE } from './StarHalo';
 import ClusterSkin, {
   createSkinData,
   MODEL_PLANE_OFFSET,
@@ -166,16 +159,13 @@ const SPOT_Y_LIMIT = 0.5;
 const SPOT_STEP_MIN = (Math.PI / 180) * 25;
 const SPOT_STEP_MAX = (Math.PI / 180) * 50;
 
-// The halo billboard each bright shape carries, as a multiple of its own
-// radius. Large enough that the shape's own front faces only ever occlude the
-// middle ninth of it, so it reads as a glow around a core rather than a ring.
-// The sprite's opaque core ends at 0.17 of its half-width: alpha holds around
-// 250 out to 0.13 and drops to 183 at 0.17, which is the same figure
-// chromaforge's STAR_SHAPE records for this asset. A sprite is scaled in world
-// units across its full width, so drawing it at 2 / 0.17 times a sphere's
-// radius lands the core exactly on that sphere's limb. No floor on this -- a
-// minimum size would break the match for the smaller spheres.
-const HALO_CORE_FRACTION = 0.17;
+// The halo each bright shape carries, the telescope's photo star (StarHalo),
+// as a multiple of the shape's own radius. Its core is HALO_CORE of the star's
+// half-size, and the star is sized across its body, so drawing it at
+// 2 / HALO_CORE times a sphere's radius lands the core exactly on that
+// sphere's limb. The halo, rings and spikes then all lie outside the sphere,
+// so the shape's own front faces only ever hide the core. No floor on this --
+// a minimum size would break the match for the smaller spheres.
 // The sphere reads bigger than its geometry, so the core is oversized to meet
 // it. Perspective is not the reason it has to be this much: a sphere's
 // silhouette does project larger than a billboard of the same half-width, but
@@ -185,7 +175,7 @@ const HALO_CORE_FRACTION = 0.17;
 // several pixels past the silhouette. Hence an empirical figure rather than a
 // derived one; it tracks the bloom settings, not the camera.
 const HALO_CORE_OVERSHOOT = 1.25;
-const HALO_SCALE = (2 / HALO_CORE_FRACTION) * HALO_CORE_OVERSHOOT;
+const HALO_SCALE = (2 / HALO_CORE) * HALO_CORE_OVERSHOOT;
 
 // How many lit shapes orbit the cluster. Four of them, each on its own long
 // motion path, meant the cluster was lit from four sides at once and read
@@ -771,7 +761,7 @@ function fitShadow(light, group, reach, world, settings) {
   light.shadow.radius = settings.shadowRadius;
 }
 
-function BrightShape({ index, paletteRef, reachRef, initialDirection, haloTexture, fit }) {
+function BrightShape({ index, paletteRef, reachRef, initialDirection, stars, fit }) {
   const groupRef = useRef();
   const spotLightRef = useRef();
   const coreRef = useRef();
@@ -901,24 +891,8 @@ function BrightShape({ index, paletteRef, reachRef, initialDirection, haloTextur
         />
       </mesh>
 
-      {/* The star field's own sprite, tinted to this light. Additive and
-          unfogged to match how the fields draw it; depth-tested, so a shape
-          that has orbited behind the cluster does not glow through it. */}
-      {haloTexture && (
-        <sprite scale={[haloSize, haloSize, 1]}>
-          <spriteMaterial
-            ref={haloRef}
-            map={haloTexture}
-            color={color}
-            blending={THREE.AdditiveBlending}
-            transparent
-            opacity={0.85}
-            depthWrite={false}
-            fog={false}
-            toneMapped={false}
-          />
-        </sprite>
-      )}
+      {/* The sky's own star, as the telescope sees it, tinted to this light. */}
+      {stars && <StarHalo ref={haloRef} atlas={stars} body={haloSize} color={color} />}
       <spotLight
         ref={spotLightRef}
         color={color}
@@ -933,10 +907,9 @@ function BrightShape({ index, paletteRef, reachRef, initialDirection, haloTextur
   );
 }
 
-export default function BrightCluster({ paletteRef }) {
+export default function BrightCluster({ paletteRef, stars }) {
   const groupRef = useRef();
   const { nodes } = useGLTF(merkaba);
-  const haloTexture = useTexture(StarLarge);
 
   // Select narrowly: the canvas pixel size is all this needs, and subscribing
   // to the whole store would re-render on every camera tween. Pixels rather
@@ -954,11 +927,6 @@ export default function BrightCluster({ paletteRef }) {
   // frame subscribers in mount order at equal priority -- so the lights fit
   // against this frame's cluster rather than the last one's.
   const reachRef = useRef(REACH_GUESS);
-
-  useEffect(() => {
-    haloTexture.colorSpace = THREE.SRGBColorSpace;
-    haloTexture.needsUpdate = true;
-  }, [haloTexture]);
 
   const geometry = useMemo(() => {
     return nodes?.Scene?.children?.[0]?.geometry || new THREE.SphereGeometry(1);
@@ -1006,7 +974,7 @@ export default function BrightCluster({ paletteRef }) {
           paletteRef={paletteRef}
           reachRef={reachRef}
           initialDirection={dir}
-          haloTexture={haloTexture}
+          stars={stars}
           fit={fit}
         />
       ))}
