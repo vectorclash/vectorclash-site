@@ -13,6 +13,7 @@
 // length, so the length is read from the segment index (sidx) at its head.
 
 const downloads = new Map();
+const PIECE = 2 ** 20;
 
 export const canStream = (type) =>
   typeof window !== "undefined" &&
@@ -69,12 +70,17 @@ function download(url) {
   (async () => {
     try {
       const response = await fetch(url);
-      if (!response.ok || !response.body) throw new Error(`reel: ${response.status}`);
+      // A missing file can be answered with the site's own page, which Safari
+      // takes in without an error.
+      const isVideo = response.headers.get("content-type")?.startsWith("video/");
+      if (!response.ok || !response.body || !isVideo) throw new Error(`reel: ${response.status}`);
       const reader = response.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        d.chunks.push(value);
+        // From the browser's cache the file can come as one piece of tens of
+        // megabytes, and Safari refuses an append that size.
+        for (let at = 0; at < value.length; at += PIECE) d.chunks.push(value.subarray(at, at + PIECE));
         d.bytes += value.length;
         // The index sits in the first kilobytes; past a megabyte there is none.
         if (d.duration === null) d.duration = d.bytes > 2 ** 20 ? 0 : readDuration(join(d.chunks, 0, d.chunks.length));

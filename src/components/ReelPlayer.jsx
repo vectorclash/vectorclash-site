@@ -21,6 +21,13 @@ const loadedEnd = (video) => {
 // stream, so the frames a decoder needs past the one it shows are there.
 const EDGE = 0.6;
 
+// Safari can say a stream is playing while its clock stands still, sound and
+// picture together, whatever the file (seen 2026-12-25 in Safari 27.2, reason
+// unknown; Playwright's WebKit doesn't do it). Stood still this long, the reel
+// changes to the plain file, for the rest of the visit.
+const STUCK_MS = 700;
+let noStream = false;
+
 // A stream's length is unknown (Infinity) until its index is read.
 const keepDuration = (setDuration) => (e) => {
   const seconds = e.currentTarget.duration;
@@ -89,6 +96,7 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
   const scrubbingRef = useRef(false);
   const seekTargetRef = useRef(null);
   const streamingRef = useRef(false);
+  const detachRef = useRef(null);
   const closingRef = useRef(false);
   const idleTimerRef = useRef(null);
   const pointerTypeRef = useRef("mouse");
@@ -195,6 +203,19 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
     scrub.style.setProperty("--progress", `${total ? (time / total) * 100 : 0}%`);
   };
 
+  // The file played straight from its URL, from wherever the reel had got to.
+  const playPlain = () => {
+    const video = videoRef.current;
+    const at = seekTargetRef.current ?? video.currentTime;
+    seekTargetRef.current = null;
+    detachRef.current?.();
+    detachRef.current = null;
+    streamingRef.current = false;
+    video.src = src;
+    if (at) video.currentTime = at;
+    video.play().catch(() => setLoading(false));
+  };
+
   // Entrance, and the whole-life setup: a tap on the button is what allows sound,
   // so the reel starts straight away, and if the browser refuses anyway the
   // reader is left on a paused frame with a play button instead of an error.
@@ -207,24 +228,18 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
     gsap.fromTo(frameRef.current, { scale: 0.97 }, { scale: 1, duration: 0.5, ease: "power2.out", clearProps: "transform" });
 
     // Streamed where the browser has Media Source; the plain file elsewhere
-    // (an iPhone), or if the download fails.
-    let detach = null;
-    const plain = () => {
-      streamingRef.current = false;
-      video.src = src;
-      video.play().catch(() => setLoading(false));
-    };
-    if (stream && canStream(streamType)) {
+    // (an iPhone), or if the download fails or the stream sticks.
+    if (stream && !noStream && canStream(streamType)) {
       streamingRef.current = true;
-      detach = streamInto(video, stream, streamType, { onFail: plain });
+      detachRef.current = streamInto(video, stream, streamType, { onFail: playPlain });
       video.play().catch(() => setLoading(false));
     } else {
-      plain();
+      playPlain();
     }
     wake();
 
     return () => {
-      detach?.();
+      detachRef.current?.();
       window.clearTimeout(idleTimerRef.current);
       gsap.killTweensOf([rootRef.current, frameRef.current, video]);
       // Taking the source away is what stops the download. A paused element
@@ -239,9 +254,12 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
   // The scrubber is written on every frame without going through React: at
   // timeupdate's four times a second it visibly steps, and re-rendering the
   // player sixty times a second would buy nothing. The clock only changes once
-  // a second, so that part does go through state.
+  // a second, so that part does go through state. A stream that has stuck is
+  // noticed here too.
   useEffect(() => {
     let frame;
+    let lastTime = -1;
+    let movedAt = 0;
     const tick = () => {
       const video = videoRef.current;
       const scrub = scrubRef.current;
@@ -255,11 +273,23 @@ function ReelPlayer({ src, stream, streamType, poster, title, onClose }) {
         paintScrub(time, video.duration);
         setSeconds(Math.floor(time));
       }
+      if (video) {
+        const now = performance.now();
+        const shouldMove = streamingRef.current && !video.paused && !video.seeking && video.readyState >= 3;
+        if (!shouldMove || video.currentTime !== lastTime) {
+          lastTime = video.currentTime;
+          movedAt = now;
+        } else if (now - movedAt > STUCK_MS) {
+          noStream = true;
+          setLoading(true);
+          playPlain();
+        }
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKeyDown = (e) => {

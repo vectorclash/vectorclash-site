@@ -8,7 +8,7 @@ vi.mock('./HexagonLoader', () => ({ default: () => <div /> }));
 
 import Hero from './Hero';
 import profile from '../data/profile.json';
-import { readDuration } from './reelStream';
+import { readDuration, streamInto } from './reelStream';
 
 beforeEach(() => {
   // jsdom has no media loading of its own.
@@ -160,6 +160,120 @@ test('streamed, a seek stops at the edge of what has loaded', () => {
     fireEvent.input(screen.getByRole('slider', { name: 'Seek' }), { target: { value: '60' } });
     expect(seeks).toEqual([29.4]);
   } finally {
+    delete window.MediaSource;
+  }
+});
+
+// A MediaSource that opens and takes every append, keeping their sizes.
+const fakeStreaming = (appends = []) => {
+  window.MediaSource = class extends EventTarget {
+    static isTypeSupported = () => true;
+    readyState = 'open';
+    constructor() {
+      super();
+      setTimeout(() => this.dispatchEvent(new Event('sourceopen')));
+    }
+    addSourceBuffer() {
+      const buffer = new EventTarget();
+      buffer.appendBuffer = (data) => {
+        appends.push(data.length);
+        setTimeout(() => buffer.dispatchEvent(new Event('updateend')));
+      };
+      return buffer;
+    }
+    endOfStream() {
+      this.readyState = 'ended';
+    }
+  };
+  URL.createObjectURL = vi.fn(() => 'blob:reel');
+  URL.revokeObjectURL = vi.fn();
+  return appends;
+};
+
+const answerWith = (type, ...pieces) => {
+  globalThis.fetch = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': type }),
+    body: new ReadableStream({
+      start(controller) {
+        pieces.forEach((piece) => controller.enqueue(piece));
+        controller.close();
+      },
+    }),
+  }));
+};
+
+test('a file that arrives in one huge piece is appended a few megabytes at a time', async () => {
+  const appends = fakeStreaming();
+  const size = 10 * 2 ** 20 + 5;
+  answerWith('video/mp4', new Uint8Array(size));
+  const onFail = vi.fn();
+  try {
+    const detach = streamInto(document.createElement('video'), '/one-piece.mp4', 'video/mp4', { onFail });
+    await waitFor(() => expect(appends.reduce((sum, n) => sum + n, 0)).toBe(size));
+    expect(Math.max(...appends)).toBeLessThanOrEqual(4 * 2 ** 20);
+    expect(onFail).not.toHaveBeenCalled();
+    detach();
+  } finally {
+    delete window.MediaSource;
+  }
+});
+
+test('a page sent in place of the stream is not taken for video', async () => {
+  const appends = fakeStreaming();
+  answerWith('text/html', new TextEncoder().encode('<!doctype html>'));
+  const onFail = vi.fn();
+  try {
+    streamInto(document.createElement('video'), '/missing.mp4', 'video/mp4', { onFail });
+    await waitFor(() => expect(onFail).toHaveBeenCalledTimes(1));
+    expect(appends).toEqual([]);
+  } finally {
+    delete window.MediaSource;
+  }
+});
+
+// Last in the file: once a stream has stuck, nothing streams for the rest of the visit.
+test('a stream whose clock stands still gives way to the plain file, for the rest of the visit', async () => {
+  fakeStreaming();
+  globalThis.fetch = vi.fn(() => new Promise(() => {}));
+  const proto = window.HTMLMediaElement.prototype;
+  const names = ['currentTime', 'paused', 'seeking', 'readyState'];
+  const real = names.map((name) => Object.getOwnPropertyDescriptor(proto, name));
+  const state = { paused: true, readyState: 4, seeking: false };
+  const define = (name, get, set) => Object.defineProperty(proto, name, { configurable: true, get, set });
+  // As Safari does it: a stream says it plays, and its time never leaves 0.
+  define('currentTime', function () {
+    return this.src.startsWith('blob:') ? 0 : performance.now() / 1000;
+  }, () => {});
+  for (const name of ['paused', 'seeking', 'readyState']) define(name, () => state[name]);
+  const wait = (ms) => act(() => new Promise((done) => setTimeout(done, ms)));
+
+  try {
+    const dialog = openReel();
+    const video = dialog.querySelector('video');
+    // Paused, seeking or still loading, standing still is right.
+    await wait(900);
+    Object.assign(state, { paused: false, seeking: true });
+    await wait(900);
+    Object.assign(state, { seeking: false, readyState: 2 });
+    await wait(900);
+    expect(video.src).toBe('blob:reel');
+
+    state.readyState = 4;
+    proto.play.mockClear();
+    await waitFor(() => expect(video.getAttribute('src')).toBe(profile.reel.video), { timeout: 2000 });
+    expect(proto.play).toHaveBeenCalledTimes(1);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:reel');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close reel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    document.body.innerHTML = '';
+    URL.createObjectURL.mockClear();
+    expect(openReel().querySelector('video').getAttribute('src')).toBe(profile.reel.video);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  } finally {
+    names.forEach((name, i) => Object.defineProperty(proto, name, real[i]));
     delete window.MediaSource;
   }
 });
